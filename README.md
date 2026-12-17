@@ -1,7 +1,8 @@
 # Fastest CSV Dedupe Sprint in Node
 
-`main.ts` writes one complete Node program, `main.mjs` (857 characters),
-to `/output/entry.txt`.
+`main.ts` writes one complete Node program, `main.mjs` (823 characters),
+to `/output/entry.txt`. (Improvement round: 857 -> 823 characters and a
+leaner hot loop — see Design and Measured benchmarks.)
 
 ## Run the shipped program
 
@@ -27,7 +28,15 @@ convention instead of crashing on `undefined.in`.
   printed exactly once, so a data row identical to the header is a
   duplicate of the first occurrence and is dropped.
 - One Set lookup per row: `seen.add(line)` and check whether `size`
-  grew, instead of `has()` + `add()` (two hash lookups).
+  grew, instead of `has()` + `add()` (two hash lookups). The write
+  index `w` doubles as the expected Set size — it starts at 1 (the
+  seeded header) and increments exactly when a new row survives, so
+  `seen.add(lines[i]).size > w` detects a new row with one `size`
+  read per row instead of two and no separate counter variable.
+  `lines.length` is cached in the loop header (`l`), the trailing
+  empty check is `!lines.at(-1)` (only `''` can be falsy there), and
+  the id fallback uses a bare-parameter arrow — together 34 fewer
+  characters with identical semantics.
 - Survivors are compacted in place in the split array with a write
   index, then the array is truncated and joined — no second array,
   no string concatenation per row.
@@ -72,6 +81,19 @@ form was chosen because it is structurally the leanest fast path:
 one native split, exactly one Set lookup per row, no second array,
 one join, one read, one write.
 
+Improvement round (core logic only, no I/O; 800,000 rows from a
+400,000-row pool, 25.9 MB, interleaved rounds with rotated order,
+median of 15 after 2 warmup rounds, byte-identical output hashes):
+the previous shipped loop (`n = seen.size` before/after `add`)
+624.8 ms, the `w`-invariant loop 590.2 ms, and the `w`-invariant
+loop with cached `lines.length` (now shipped) 572.5 ms. A
+row-cached-in-a-local variant and its combination with the cached
+length were also measured and not shipped: their medians were
+inconsistent across runs and they cost extra characters. Absolute
+numbers move with machine load; the shipped variant was at or
+below the previous loop's median in every interleaved run and is
+34 characters leaner.
+
 ## Tests
 
 The exact shipped text was tested byte-for-byte against a naive
@@ -79,4 +101,7 @@ reference implementation (paths substituted to a scratch directory):
 17 named edge cases (empty, header-only, blank rows, header repeated
 as data, CRLF, unicode, quoted commas, trailing-space distinction,
 100k-char row), 250 randomized inputs, and the no-argv fallback —
-268 passed, 0 failed.
+268 passed, 0 failed. Re-run against the exact improved text
+(823 characters, extracted from `main.ts`, paths substituted to a
+scratch directory, `/output` deleted before each case to exercise
+the `mkdirSync`): again 268 passed, 0 failed.

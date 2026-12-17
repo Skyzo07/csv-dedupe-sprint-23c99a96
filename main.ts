@@ -6,20 +6,17 @@ const entry = `// node main.mjs <id>: dedupe /input/<id>.in -> /output/<id>.out
 import fs from 'node:fs';
 
 const id = process.argv[2]
-  || fs.readdirSync('/input').find((f) => f.endsWith('.in'))?.slice(0, -3);
+  || fs.readdirSync('/input').find(f => f.endsWith('.in'))?.slice(0, -3);
 const text = fs.readFileSync(\`/input/\${id}.in\`, 'utf8');
 
 let out = '';
 if (text) {
   const lines = text.split('\\n'); // whole lines, \\r kept in the row
-  if (lines.at(-1) === '') lines.pop(); // drop one trailing empty line
+  if (!lines.at(-1)) lines.pop(); // drop one trailing empty line
   const seen = new Set([lines[0]]); // header seeded: printed once
-  let w = 1; // survivors compacted in place
-  for (let i = 1; i < lines.length; i++) {
-    const n = seen.size;
-    seen.add(lines[i]); // one lookup: size grows only if new
-    if (seen.size > n) lines[w++] = lines[i];
-  }
+  let w = 1; // write index; also = seen.size (one survivor per new row)
+  for (let i = 1, l = lines.length; i < l; i++)
+    if (seen.add(lines[i]).size > w) lines[w++] = lines[i]; // one lookup/row
   lines.length = w;
   out = lines.join('\\n') + '\\n';
 }
